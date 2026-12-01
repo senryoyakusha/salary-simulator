@@ -205,7 +205,7 @@
 </div>
 
 <div id="auth-error">
-  <p>🔒 アクセス権限がありません。<br><span style="font-size:0.85rem; font-weight:normal; color:#aaa;">スタッフマスタにLINEの連携登録が必要です。</span></p>
+  <p>🔒 アクセス権限がありません。<br><span style="font-size:0.85rem; font-weight:normal; color:#aaa;">OSでスタッフのLINE連携を確認してください。</span></p>
 </div>
 
 <div class="container" id="main-app">
@@ -303,59 +303,55 @@
 </div>
 
 <script>
-  const GAS_URL = "https://script.google.com/macros/s/AKfycbwBvIo3dwUlJxokcDr2KQjJ2w4RcqkOFjwt1Hlnq4YBDKGooxtnwqz2xOUKdPptwSIg/exec"; 
+  const OS_URL = "https://os.senryoyakusha.com/api/integrations/salary-simulator";
   const LIFF_ID = "2010338156-BlUG050h"; 
 
   let currentType = '委託';
-  let userLineId = "";
-  let hasManagerAccess = false; 
-  let myKakeiAllowance = 0; 
+  let hasManagerAccess = false;
+  let myKakeiAllowance = null;
 
-  window.onload = function() {
-    liff.init({ liffId: LIFF_ID })
-      .then(() => {
-        if (!liff.isLoggedIn()) {
-          liff.login();
-        } else {
-          liff.getProfile().then(profile => {
-            userLineId = profile.userId;
-            checkUserAuthority(userLineId);
-          });
-        }
-      })
-      .catch(err => { console.error("LIFF Init Error", err); });
+  window.onload = async function() {
+    try {
+      await liff.init({ liffId: LIFF_ID });
+      if (!liff.isLoggedIn()) {
+        liff.login();
+        return;
+      }
+      const result = await requestOs({ action: "access" });
+      myKakeiAllowance = result.allowance;
+      hasManagerAccess = result.managerAccess === true;
+      if (hasManagerAccess) {
+        document.getElementById("tab-btn-manager").style.display = "block";
+        setupSwipeGesture();
+      }
+      document.getElementById("main-app").style.display = "block";
+      calcRealtime();
+    } catch (error) {
+      const errorBox = document.getElementById("auth-error");
+      errorBox.textContent = error.message === "staff_access_required"
+        ? "利用できません。OSでスタッフのLINE連携を確認してください。"
+        : "利用状況を確認できませんでした。LINEから開き直してください。";
+      errorBox.style.display = "block";
+    } finally {
+      document.getElementById("checking-auth").style.display = "none";
+    }
   };
 
-  async function checkUserAuthority(userId) {
-    try {
-      const response = await fetch(`${GAS_URL}?action=checkAuth&userId=${userId}`);
-      const result = await response.json();
-      
-      document.getElementById('checking-auth').style.display = 'none';
-      
-      if (result.status === 'success' && result.isAllowed) {
-        document.getElementById('main-app').style.display = 'block'; 
-        
-        // マスタから自動算出された係手当の総額をキープ
-        myKakeiAllowance = Number(result.kakeiAllowance) || 0;
-        
-        if (result.isManager) {
-          hasManagerAccess = true;
-          document.getElementById('tab-btn-manager').style.display = 'block';
-          setupSwipeGesture(); 
-        }
-        
-        calcRealtime(); 
-      } else {
-        document.getElementById('auth-error').style.display = 'block'; 
-      }
-    } catch (e) {
-      document.getElementById('checking-auth').style.display = 'none';
-      document.getElementById('auth-error').style.display = 'block';
-    }
+  async function requestOs(input) {
+    const accessToken = liff.getAccessToken();
+    if (!accessToken) throw new Error("line_credentials_required");
+    const response = await fetch(OS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...input, accessToken }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "service_unavailable");
+    return result;
   }
 
   function switchType(type) {
+    if (type === "管理者" && !hasManagerAccess) return;
     currentType = type;
     
     document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
@@ -397,6 +393,8 @@
 
     let html = "";
     let total = 0;
+    const allowanceText = myKakeiAllowance === null ? "未確認" : `¥${myKakeiAllowance.toLocaleString()}`;
+    const totalText = value => myKakeiAllowance === null ? "係手当の確認が必要" : `¥${value.toLocaleString()}`;
 
     if (currentType === '委託') {
       const hours = Number(document.getElementById('val-work-hours').value) || 0;
@@ -423,7 +421,7 @@
         rTraffic = 0;
       }
 
-      const rKakei = myKakeiAllowance; 
+      const rKakei = myKakeiAllowance ?? 0;
 
       total = rShimei + rFree + rBonus + rTenba + rTask + rTraffic + rKakei;
 
@@ -433,9 +431,9 @@
         <div class="result-row"><span class="result-label">ボーナス報酬 (超過20%)</span><span class="result-val">¥${rBonus.toLocaleString()}</span></div>
         <div class="result-row"><span class="result-label">店販報酬 (10%)</span><span class="result-val">¥${rTenba.toLocaleString()}</span></div>
         <div class="result-row"><span class="result-label">作業時間手当 (¥1,500/h)</span><span class="result-val">¥${rTask.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">係手当</span><span class="result-val">¥${rKakei.toLocaleString()}</span></div>
+        <div class="result-row"><span class="result-label">係手当</span><span class="result-val">${allowanceText}</span></div>
         <div class="result-row"><span class="result-label">交通費</span><span class="result-val">¥${rTraffic.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">支給見込み総額</span><span class="result-val total">¥${total.toLocaleString()}</span></div>
+        <div class="result-row"><span class="result-label">支給見込み総額</span><span class="result-val total">${totalText(total)}</span></div>
       `;
     } 
     else if (currentType === '正社員') {
@@ -460,54 +458,60 @@
         rSalesPay = Math.floor((overSales * shimeiRate * 0.4) + (overSales * freeRate * 0.2));
       }
 
-      total = basePay + rOvertime + rTraffic + rTenba + rSalesPay + myKakeiAllowance;
+      total = basePay + rOvertime + rTraffic + rTenba + rSalesPay + (myKakeiAllowance ?? 0);
 
       html = `
         <div class="result-row"><span class="result-label">基本給</span><span class="result-val">¥${basePay.toLocaleString()}</span></div>
         <div class="result-row"><span class="result-label">残業手当 (177h超分)</span><span class="result-val">¥${rOvertime.toLocaleString()}</span></div>
         <div class="result-row"><span class="result-label">売上按分報酬 (閾値55万)</span><span class="result-val">¥${rSalesPay.toLocaleString()}</span></div>
         <div class="result-row"><span class="result-label">店販報酬 (10%)</span><span class="result-val">¥${rTenba.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">係手当</span><span class="result-val">¥${myKakeiAllowance.toLocaleString()}</span></div>
+        <div class="result-row"><span class="result-label">係手当</span><span class="result-val">${allowanceText}</span></div>
         <div class="result-row"><span class="result-label">交通費 (上限2万)</span><span class="result-val">¥${rTraffic.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">支給見込み総額</span><span class="result-val total">¥${total.toLocaleString()}</span></div>
+        <div class="result-row"><span class="result-label">支給見込み総額</span><span class="result-val total">${totalText(total)}</span></div>
       `;
     }
 
     document.getElementById('result-box').innerHTML = html;
   }
 
-  function calcManagerWithSpreadsheet() {
-    const store = document.getElementById('val-store-select').value;
-    const storeSales = Number(document.getElementById('val-store-sales').value) || 0;
-    const staffCount = Number(document.getElementById('val-staff-count').value) || 1;
-    const mySales = document.getElementById('val-my-sales').value; 
+  async function calcManagerWithSpreadsheet() {
+    if (!hasManagerAccess) return;
+    const button = document.getElementById("btn-calc-manager");
+    if (button.disabled) return;
+    const store = document.getElementById("val-store-select").value;
+    const storeSales = Number(document.getElementById("val-store-sales").value) || 0;
+    const mySales = Number(document.getElementById("val-my-sales").value) || 0;
+    const staffCount = Number(document.getElementById("val-staff-count").value) || 1;
+    const loading = document.getElementById("loading");
+    const result = document.getElementById("result-box");
 
-    document.getElementById('loading').style.display = 'block';
-    document.getElementById('result-box').innerHTML = "";
+    button.disabled = true;
+    loading.style.display = "block";
+    result.textContent = "";
 
-    fetch(`${GAS_URL}?action=simulate&store=${store}&storeSales=${storeSales}&mySales=${mySales}`)
-      .then(res => res.json())
-      .then(data => {
-        document.getElementById('loading').style.display = 'none';
-        
-        if (data.status === 'success') {
-          const finalProfit = Math.round(data.storeProfit);
-          const finalSalary = Math.max(Math.round(data.calculatedSalary), 400000);
-          const productivity = Math.round(storeSales / staffCount);
+    try {
+      const data = await requestOs({ action: "simulate", store, storeSales, mySales });
+      if (currentType !== "管理者" || document.getElementById("val-store-select").value !== store) return;
+      const finalProfit = Math.round(data.storeProfit);
+      const finalSalary = Math.max(Math.round(data.calculatedSalary), 400000);
+      const productivity = Math.round(storeSales / staffCount);
 
-          document.getElementById('result-box').innerHTML = `
-            <div class="result-row"><span class="result-label">生産性(目安)</span><span class="result-val">¥${productivity.toLocaleString()}</span></div>
-            <div class="result-row"><span class="result-label">対象店舗利益</span><span class="result-val">¥${finalProfit.toLocaleString()}</span></div>
-            <div class="result-row"><span class="result-label">支給見込み額</span><span class="result-val total">¥${finalSalary.toLocaleString()}</span></div>
-          `;
-        } else {
-          document.getElementById('result-box').innerHTML = `<p style="color:red;">エラー: ${data.message}</p>`;
-        }
-      })
-      .catch(err => {
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('result-box').innerHTML = `<p style="color:red;">通信エラーが発生しました</p>`;
-      });
+      result.innerHTML = `
+        <div class="result-row"><span class="result-label">生産性(目安)</span><span class="result-val">¥${productivity.toLocaleString()}</span></div>
+        <div class="result-row"><span class="result-label">対象店舗利益</span><span class="result-val">¥${finalProfit.toLocaleString()}</span></div>
+        <div class="result-row"><span class="result-label">支給見込み額</span><span class="result-val total">¥${finalSalary.toLocaleString()}</span></div>
+      `;
+    } catch (error) {
+      if (currentType !== "管理者") return;
+      result.textContent = error.message === "representative_access_required"
+        ? "店舗利益の試算には代表権限が必要です。"
+        : error.message === "invalid_simulation_inputs"
+          ? "売上欄の入力を確認してください。"
+          : "試算できませんでした。時間を置いてもう一度お試しください。";
+    } finally {
+      loading.style.display = "none";
+      button.disabled = false;
+    }
   }
 
   function setupSwipeGesture() {
