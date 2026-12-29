@@ -164,7 +164,7 @@ function renderQuote(data) {
     return;
   }
 
-  mainEstimate(data.gross, mode === "contractor" ? "支給見込み（税・該当控除を反映）" : "支給見込み（額面）");
+  mainEstimate(data.gross, mode === "contractor" ? "支給見込み（税込・源泉徴収前）" : "支給見込み（額面）");
   if (mode === "contractor") {
     specialUnitFields(data.special);
     for (const [label, field] of [["指名技術報酬", "designated"], ["フリー技術報酬", "free"], ["ボーナス報酬", "bonus"],
