@@ -195,6 +195,13 @@
       font-size: 1.1rem;
       font-weight: bold;
     }
+    [hidden] { display: none !important; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .trial-note { color: var(--text-sub); font-size: .85rem; line-height: 1.65; }
+    input, select { font-size: 16px; }
+    #quote-total { color: var(--gold); font-size: clamp(1.55rem, 6vw, 2.2rem); font-weight: bold; }
+    .result-row { gap: .75rem; }
+    .result-val { white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -209,342 +216,111 @@
 </div>
 
 <div class="container" id="main-app">
-  <div class="header">
-    <h1 id="welcome-title">給与シミュレーター</h1>
+  <header class="header">
+    <h1>給与シミュレーター</h1>
+    <p class="trial-note">入力は試算にのみ使用し、経営計画や実際の給与・報酬には反映しません。</p>
+  </header>
+  <div class="tab-container" aria-label="試算する報酬区分">
+    <button type="button" class="tab-btn active" data-mode="contractor" aria-pressed="true">業務委託</button>
+    <button type="button" class="tab-btn" data-mode="employee" aria-pressed="false">正社員</button>
+    <button type="button" class="tab-btn" data-mode="simulate" aria-pressed="false" hidden>店舗管理者</button>
   </div>
 
-  <div class="tab-container">
-    <button class="tab-btn active" id="tab-btn-contract" onclick="switchType('委託')">業務委託</button>
-    <button class="tab-btn" id="tab-btn-regular" onclick="switchType('正社員')">正社員</button>
-    <button class="tab-btn" id="tab-btn-manager" onclick="switchType('管理者')">店舗管理者</button>
-  </div>
-
-  <div class="card">
-    <div class="card-title">シミュレーション条件入力</div>
-    
-    <div class="form-group" id="group-store-select" style="display: none;">
-      <label>対象店舗</label>
-      <select id="val-store-select">
-        <option value="annee">annee</option>
-        <option value="yoki.">yoki.</option>
-      </select>
+  <form class="card" id="quote-form">
+    <div class="form-group">
+      <label for="period">対象月（勤務月）</label>
+      <input id="period" name="month" type="month" required>
     </div>
+    <fieldset id="personal-fields">
+      <div class="form-group">
+        <label for="designated">指名技術売上（税抜円）</label>
+        <input id="designated" name="designated" type="number" min="0" max="100000000" inputmode="numeric" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="free-sales">フリー技術売上（税抜円）</label>
+        <input id="free-sales" name="free" type="number" min="0" max="100000000" inputmode="numeric" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="retail">店販売上（税抜円）</label>
+        <input id="retail" name="retail" type="number" min="0" max="100000000" inputmode="numeric" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="transportation">交通費申請額（円）</label>
+        <input id="transportation" name="transportation" type="number" min="0" max="100000000" inputmode="numeric" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="work">稼働・労働時間（時間）</label>
+        <input id="work" name="workHours" type="number" min="0" max="744" step="any" inputmode="decimal" placeholder="例 160" required>
+      </div>
+    </fieldset>
+    <fieldset id="contractor-fields">
+      <div class="form-group">
+        <label for="tasks">稼働時間に含む作業時間（時間）</label>
+        <input id="tasks" name="taskHours" type="number" min="0" max="744" step="any" inputmode="decimal" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="ecommerce">EC売上（税抜円）</label>
+        <input id="ecommerce" name="ecommerce" type="number" min="0" max="100000000" inputmode="numeric" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="haircamp">HAIR CAMP視聴時間（時間）</label>
+        <input id="haircamp" name="haircampHours" type="number" min="0" max="744" step="any" inputmode="decimal" value="0" required>
+      </div>
+      <div id="special-units"></div>
+    </fieldset>
+    <fieldset id="employee-fields" hidden disabled>
+      <div class="form-group">
+        <label for="grade">試算する職級</label>
+        <select id="grade" name="grade">
+          <option value="own">本人の職級・OS月次基本給</option>
+          <option value="assistant">アシスタント</option>
+          <option value="junior">Jrスタイリスト</option>
+          <option value="stylist">スタイリスト</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="basic-pay">仮の月額基本給（円）</label>
+        <input id="basic-pay" name="basicPay" type="number" min="0" max="100000000" inputmode="numeric" aria-describedby="basic-note">
+        <p class="trial-note" id="basic-note">本人の職級では、空欄なら対象月のOS保存額を使います。</p>
+      </div>
+      <div class="form-group">
+        <label for="leave">有給休暇（日）</label>
+        <input id="leave" name="leaveDays" type="number" min="0" max="31" step="0.5" inputmode="decimal" value="0" required>
+      </div>
+      <div class="form-group">
+        <label for="overtime">仮の残業単価（割増込み円／時）</label>
+        <input id="overtime" name="overtimeHourly" type="number" min="0" max="100000000" inputmode="numeric">
+      </div>
+      <div class="form-group">
+        <label for="shortage">仮の不足時間控除額（円）</label>
+        <input id="shortage" name="shortageDeduction" type="number" min="0" max="100000000" inputmode="numeric">
+      </div>
+    </fieldset>
+    <fieldset id="manager-fields" hidden disabled>
+      <div class="form-group">
+        <label for="store">対象店舗</label>
+        <select id="store" name="store" required></select>
+      </div>
+      <p class="trial-note" id="store-capacity"></p>
+      <div class="form-group">
+        <label for="store-sales">店舗総売上（計画基準・税抜技術売上）</label>
+        <input id="store-sales" name="storeSales" type="number" min="0" max="100000000" inputmode="numeric" required>
+      </div>
+      <div class="form-group">
+        <label for="my-sales">管理者本人の売上（税抜技術売上）</label>
+        <input id="my-sales" name="mySales" type="number" min="0" max="100000000" inputmode="numeric" required>
+      </div>
+      <p class="trial-note">管理者売上は店舗総売上に含めます。差額を確定計画の売上比でスタッフ・採用枠へ配分します。</p>
+    </fieldset>
+    <button class="calc-btn" id="calculate" type="submit">試算する</button>
+  </form>
 
-    <div class="form-group" id="group-emp-grade" style="display: none;">
-      <label>職級</label>
-      <select id="val-emp-grade" onchange="calcRealtime()">
-        <option value="assistant">アシスタント（カラー合格前）</option>
-        <option value="jr-stylist">Jrスタイリスト（カット合格前）</option>
-        <option value="stylist" selected>スタイリスト</option>
-      </select>
-    </div>
-
-    <div class="form-group" id="group-shimei">
-      <label>指名技術売上 (円)</label>
-      <input type="number" id="val-shimei" value="0" oninput="calcRealtime()">
-    </div>
-
-    <div class="form-group" id="group-free">
-      <label>フリー技術売上 (円)</label>
-      <input type="number" id="val-free" value="0" oninput="calcRealtime()">
-    </div>
-
-    <div class="form-group" id="group-staff-count" style="display: none;">
-      <label>スタッフ数 (人)</label>
-      <input type="number" id="val-staff-count" value="0">
-    </div>
-    
-    <div class="form-group" id="group-store-sales" style="display: none;">
-      <label>店舗総売上 (円)</label>
-      <input type="number" id="val-store-sales" value="0">
-    </div>
-
-    <div class="form-group" id="group-my-sales" style="display: none;">
-      <label>自身の売上 (円)</label>
-      <input type="number" id="val-my-sales" value="0">
-    </div>
-
-    <div class="form-group" id="group-tenba">
-      <label>店販売上 (円)</label>
-      <input type="number" id="val-tenba" value="0" oninput="calcRealtime()">
-    </div>
-
-    <div class="form-group" id="group-work-hours">
-      <label>稼働時間 (時間)</label>
-      <input type="number" id="val-work-hours" value="0" oninput="calcRealtime()">
-    </div>
-    <div class="form-group" id="group-task-hours">
-      <label>作業時間 (時間・0.5刻み)</label>
-      <input type="number" id="val-task-hours" step="0.5" value="0" oninput="calcRealtime()">
-    </div>
-
-    <div class="form-group" id="group-total-hours" style="display: none;">
-      <label>総労働時間 (時間)</label>
-      <input type="number" id="val-total-hours" value="0" oninput="calcRealtime()">
-    </div>
-
-    <div class="form-group" id="group-traffic">
-      <label>交通費申請額 (円)</label>
-      <input type="number" id="val-traffic" value="0" oninput="calcRealtime()">
-    </div>
-
-    <button class="calc-btn" id="btn-calc-manager" style="display: none;" onclick="calcManagerWithSpreadsheet()">店舗利益を連動して計算</button>
-  </div>
-
-  <div id="loading">
-    <div class="spinner"></div>
-    <p>スプレッドシートの数式と連動中...</p>
-  </div>
-
-  <div class="card">
-    <div class="card-title">給与支給見込み（試算結果）</div>
+  <section class="card" aria-labelledby="result-title">
+    <h2 class="card-title" id="result-title">支給見込み（試算）</h2>
+    <p id="quote-status" class="trial-note" role="status">条件を入力して試算してください。</p>
     <div id="result-box"></div>
-  </div>
+  </section>
 </div>
-
-<script>
-  const OS_URL = "https://os.senryoyakusha.com/api/integrations/salary-simulator";
-  const LIFF_ID = "2010338156-BlUG050h"; 
-
-  let currentType = '委託';
-  let hasManagerAccess = false;
-  let myKakeiAllowance = null;
-
-  window.onload = async function() {
-    try {
-      await liff.init({ liffId: LIFF_ID });
-      if (!liff.isLoggedIn()) {
-        liff.login();
-        return;
-      }
-      const result = await requestOs({ action: "access" });
-      myKakeiAllowance = result.allowance;
-      hasManagerAccess = result.managerAccess === true;
-      if (hasManagerAccess) {
-        document.getElementById("tab-btn-manager").style.display = "block";
-        setupSwipeGesture();
-      }
-      document.getElementById("main-app").style.display = "block";
-      calcRealtime();
-    } catch (error) {
-      const errorBox = document.getElementById("auth-error");
-      errorBox.textContent = error.message === "staff_access_required"
-        ? "利用できません。OSでスタッフのLINE連携を確認してください。"
-        : "利用状況を確認できませんでした。LINEから開き直してください。";
-      errorBox.style.display = "block";
-    } finally {
-      document.getElementById("checking-auth").style.display = "none";
-    }
-  };
-
-  async function requestOs(input) {
-    const accessToken = liff.getAccessToken();
-    if (!accessToken) throw new Error("line_credentials_required");
-    const response = await fetch(OS_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...input, accessToken }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "service_unavailable");
-    return result;
-  }
-
-  function switchType(type) {
-    if (type === "管理者" && !hasManagerAccess) return;
-    currentType = type;
-    
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-    if (type === '委託') document.getElementById('tab-btn-contract').classList.add('active');
-    if (type === '正社員') document.getElementById('tab-btn-regular').classList.add('active');
-    if (type === '管理者') document.getElementById('tab-btn-manager').classList.add('active');
-
-    // 出し分け制御
-    document.getElementById('group-store-select').style.display  = (type === '管理者') ? 'block' : 'none';
-    document.getElementById('group-store-sales').style.display   = (type === '管理者') ? 'block' : 'none';
-    document.getElementById('group-staff-count').style.display   = (type === '管理者') ? 'block' : 'none';
-    document.getElementById('group-my-sales').style.display      = (type === '管理者') ? 'block' : 'none';
-    document.getElementById('btn-calc-manager').style.display    = (type === '管理者') ? 'block' : 'none';
-
-    document.getElementById('group-emp-grade').style.display     = (type === '正社員') ? 'block' : 'none';
-    document.getElementById('group-total-hours').style.display   = (type === '正社員') ? 'block' : 'none';
-
-    document.getElementById('group-work-hours').style.display    = (type === '委託') ? 'block' : 'none';
-    document.getElementById('group-task-hours').style.display    = (type === '委託') ? 'block' : 'none';
-
-    document.getElementById('group-shimei').style.display        = (type !== '管理者') ? 'block' : 'none';
-    document.getElementById('group-free').style.display          = (type !== '管理者') ? 'block' : 'none';
-    document.getElementById('group-tenba').style.display         = (type !== '管理者') ? 'block' : 'none';
-    document.getElementById('group-traffic').style.display       = (type !== '管理者') ? 'block' : 'none';
-
-    calcRealtime();
-  }
-
-  function calcRealtime() {
-    if (currentType === '管理者') {
-      document.getElementById('result-box').innerHTML = `<p style="color:var(--text-sub); font-size:0.85rem; text-align:center;">「店舗利益を連動して計算」ボタンを押すと、スプレッドシートの数式と連動した計算結果が表示されます。</p>`;
-      return; 
-    }
-
-    const shimei = Number(document.getElementById('val-shimei').value) || 0;
-    const free = Number(document.getElementById('val-free').value) || 0;
-    const tenba = Number(document.getElementById('val-tenba').value) || 0;
-    const traffic = Number(document.getElementById('val-traffic').value) || 0;
-
-    let html = "";
-    let total = 0;
-    const allowanceText = myKakeiAllowance === null ? "未確認" : `¥${myKakeiAllowance.toLocaleString()}`;
-    const totalText = value => myKakeiAllowance === null ? "係手当の確認が必要" : `¥${value.toLocaleString()}`;
-
-    if (currentType === '委託') {
-      const hours = Number(document.getElementById('val-work-hours').value) || 0;
-      const taskHours = Number(document.getElementById('val-task-hours').value) || 0;
-
-      const rShimei = Math.floor(shimei * 0.5);
-      const rFree = Math.floor(free * 0.4);
-      
-      const bonusBase = (shimei + free) - 1000000;
-      const rBonus = bonusBase > 0 ? Math.floor(bonusBase * 0.2) : 0;
-      
-      const rTenba = Math.floor(tenba * 0.1);
-      const rTask = Math.floor(taskHours * 1500);
-
-      // ⭕️ 交通費支給判定（0.5時間刻み対応）
-      let rTraffic = 0;
-      if (hours >= 200) {
-        rTraffic = Math.min(traffic, 22000);
-      } else if (hours >= 150) {
-        rTraffic = Math.min(traffic, 11000);
-      } else if (hours >= 100) {
-        rTraffic = Math.min(traffic, 5500);
-      } else {
-        rTraffic = 0;
-      }
-
-      const rKakei = myKakeiAllowance ?? 0;
-
-      total = rShimei + rFree + rBonus + rTenba + rTask + rTraffic + rKakei;
-
-      html = `
-        <div class="result-row"><span class="result-label">指名売上報酬 (50%)</span><span class="result-val">¥${rShimei.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">フリー売上報酬 (40%)</span><span class="result-val">¥${rFree.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">ボーナス報酬 (超過20%)</span><span class="result-val">¥${rBonus.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">店販報酬 (10%)</span><span class="result-val">¥${rTenba.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">作業時間手当 (¥1,500/h)</span><span class="result-val">¥${rTask.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">係手当</span><span class="result-val">${allowanceText}</span></div>
-        <div class="result-row"><span class="result-label">交通費</span><span class="result-val">¥${rTraffic.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">支給見込み総額</span><span class="result-val total">${totalText(total)}</span></div>
-      `;
-    } 
-    else if (currentType === '正社員') {
-      const grade = document.getElementById('val-emp-grade').value;
-      const totalHours = Number(document.getElementById('val-total-hours').value) || 0;
-
-      let basePay = 230700;
-      if (grade === 'assistant') basePay = 213000;
-      if (grade === 'jr-stylist') basePay = 215700;
-
-      const overtime = totalHours - 177;
-      const rOvertime = overtime > 0 ? Math.floor(overtime * 1625) : 0;
-      const rTraffic = Math.min(traffic, 20000);
-      const rTenba = Math.floor(tenba * 0.1);
-
-      let rSalesPay = 0;
-      const techTotal = shimei + free;
-      if (techTotal > 550000) {
-        const overSales = techTotal - 550000;
-        const shimeiRate = shimei / techTotal;
-        const freeRate = free / techTotal;
-        rSalesPay = Math.floor((overSales * shimeiRate * 0.4) + (overSales * freeRate * 0.2));
-      }
-
-      total = basePay + rOvertime + rTraffic + rTenba + rSalesPay + (myKakeiAllowance ?? 0);
-
-      html = `
-        <div class="result-row"><span class="result-label">基本給</span><span class="result-val">¥${basePay.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">残業手当 (177h超分)</span><span class="result-val">¥${rOvertime.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">売上按分報酬 (閾値55万)</span><span class="result-val">¥${rSalesPay.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">店販報酬 (10%)</span><span class="result-val">¥${rTenba.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">係手当</span><span class="result-val">${allowanceText}</span></div>
-        <div class="result-row"><span class="result-label">交通費 (上限2万)</span><span class="result-val">¥${rTraffic.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">支給見込み総額</span><span class="result-val total">${totalText(total)}</span></div>
-      `;
-    }
-
-    document.getElementById('result-box').innerHTML = html;
-  }
-
-  async function calcManagerWithSpreadsheet() {
-    if (!hasManagerAccess) return;
-    const button = document.getElementById("btn-calc-manager");
-    if (button.disabled) return;
-    const store = document.getElementById("val-store-select").value;
-    const storeSales = Number(document.getElementById("val-store-sales").value) || 0;
-    const mySales = Number(document.getElementById("val-my-sales").value) || 0;
-    const staffCount = Number(document.getElementById("val-staff-count").value) || 1;
-    const loading = document.getElementById("loading");
-    const result = document.getElementById("result-box");
-
-    button.disabled = true;
-    loading.style.display = "block";
-    result.textContent = "";
-
-    try {
-      const data = await requestOs({ action: "simulate", store, storeSales, mySales });
-      if (currentType !== "管理者" || document.getElementById("val-store-select").value !== store) return;
-      const finalProfit = Math.round(data.storeProfit);
-      const finalSalary = Math.max(Math.round(data.calculatedSalary), 400000);
-      const productivity = Math.round(storeSales / staffCount);
-
-      result.innerHTML = `
-        <div class="result-row"><span class="result-label">生産性(目安)</span><span class="result-val">¥${productivity.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">対象店舗利益</span><span class="result-val">¥${finalProfit.toLocaleString()}</span></div>
-        <div class="result-row"><span class="result-label">支給見込み額</span><span class="result-val total">¥${finalSalary.toLocaleString()}</span></div>
-      `;
-    } catch (error) {
-      if (currentType !== "管理者") return;
-      result.textContent = error.message === "representative_access_required"
-        ? "店舗利益の試算には代表権限が必要です。"
-        : error.message === "invalid_simulation_inputs"
-          ? "売上欄の入力を確認してください。"
-          : "試算できませんでした。時間を置いてもう一度お試しください。";
-    } finally {
-      loading.style.display = "none";
-      button.disabled = false;
-    }
-  }
-
-  function setupSwipeGesture() {
-    let touchstartX = 0;
-    let touchendX = 0;
-    const types = ['委託', '正社員', '管理者'];
-    
-    window.addEventListener('touchstart', e => {
-      touchstartX = e.changedTouches[0].screenX;
-    });
-    
-    window.addEventListener('touchend', e => {
-      touchendX = e.changedTouches[0].screenX;
-      handleSwipe();
-    });
-    
-    function handleSwipe() {
-      const swipeDistance = touchendX - touchstartX;
-      let idx = types.indexOf(currentType);
-      
-      if (Math.abs(swipeDistance) > 60) {
-        if (swipeDistance < 0) {
-          idx++;
-          if (!hasManagerAccess && idx > 1) idx = 1;
-          if (idx >= types.length) idx = types.length - 1;
-        } else {
-          idx--;
-          if (idx < 0) idx = 0;
-        }
-        switchType(types[idx]);
-      }
-    }
-  }
-</script>
+<script src="./salary-simulator.js"></script>
 </body>
 </html>
