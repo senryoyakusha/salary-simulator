@@ -2,6 +2,8 @@
 
 const osUrl = "https://os.senryoyakusha.com/api/integrations/salary-simulator";
 const liffId = "2010338156-BlUG050h";
+const liffSdkUrl = "https://static.line-scdn.net/liff/edge/versions/2.31.1/sdk.js";
+const requestTimeoutMs = 12_000;
 const byId = id => document.getElementById(id);
 const form = byId("quote-form");
 const result = byId("result-box");
@@ -13,10 +15,38 @@ const rate = new Intl.NumberFormat("ja-JP", { style: "percent", maximumFractionD
 const hours = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 2 });
 let mode = "contractor";
 let access = null;
+let verifiedToken = null;
+let lastVerifiedToken = null;
+let accessRequest = null;
 let inFlight = null;
 
-async function requestOs(input, signal) {
-  const accessToken = liff.getAccessToken();
+function withinDeadline(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function loadLiff(signal) {
+  if (window.liff) return;
+  const script = document.createElement("script");
+  script.src = liffSdkUrl;
+  try {
+    await withinDeadline(new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("line_sdk_unavailable"));
+      document.head.append(script);
+    }), signal);
+    if (!window.liff) throw new Error("line_sdk_unavailable");
+  } catch (error) {
+    script.remove();
+    throw error;
+  }
+}
+
+async function requestOs(input, accessToken, signal) {
   if (!accessToken) throw new Error("line_credentials_required");
   const response = await fetch(osUrl, {
     method: "POST",
@@ -25,14 +55,16 @@ async function requestOs(input, signal) {
     cache: "no-store",
     signal,
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error ?? "service_unavailable");
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error ?? "service_unavailable");
+  if (!data || typeof data !== "object") throw new Error("service_unavailable");
   return data;
 }
 
 const messages = {
   staff_access_required: "OSの本人連携と在籍状況を確認してください。",
   line_credentials_required: "LINEから給与シミュレーターを開き直してください。",
+  line_sdk_unavailable: "LINEの本人確認に必要なファイルを読み込めませんでした。",
   manager_scope_required: "現在の店舗・対象月に対する管理者試算の権限を確認できません。",
   invalid_simulation_inputs: "入力値を確認してください。店舗総売上には管理者本人の売上を含めます。",
   missing_plan: "対象月を含む確定済みの経営計画を確認できません。",
@@ -188,17 +220,33 @@ function renderQuote(data) {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
+  if (!access || !verifiedToken || !liff.isLoggedIn() || liff.getAccessToken() !== verifiedToken) {
+    await initialize();
+    return;
+  }
   clearResult("OSで試算しています…");
   const controller = new AbortController();
+  const accessToken = verifiedToken;
+  const timer = setTimeout(() => controller.abort(new Error("quote_timeout")), requestTimeoutMs);
   inFlight = controller;
   submit.disabled = true;
   form.setAttribute("aria-busy", "true");
   try {
-    const data = await requestOs(inputs(), controller.signal);
-    if (inFlight === controller) renderQuote(data);
+    const data = await withinDeadline(requestOs(inputs(), accessToken, controller.signal), controller.signal);
+    if (inFlight !== controller || controller.signal.aborted) return;
+    if (!liff.isLoggedIn() || liff.getAccessToken() !== accessToken) {
+      await initialize();
+      return;
+    }
+    renderQuote(data);
   } catch (error) {
-    if (inFlight === controller) status.textContent = messages[error.message] ?? "試算を取得できません。時間を置いてお試しください。";
+    if (inFlight === controller) {
+      status.textContent = error?.message === "quote_timeout"
+        ? "時間内に試算を取得できませんでした。「試算する」で再試行できます。"
+        : messages[error?.message] ?? "試算を取得できませんでした。「試算する」で再試行できます。";
+    }
   } finally {
+    clearTimeout(timer);
     if (inFlight === controller) {
       inFlight = null;
       submit.disabled = false;
@@ -215,15 +263,38 @@ form.addEventListener("input", event => {
 tabs.forEach(tab => tab.addEventListener("click", () => selectMode(tab.dataset.mode)));
 
 async function initialize() {
+  accessRequest?.abort();
+  const controller = new AbortController();
+  accessRequest = controller;
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(new Error("access_timeout")), requestTimeoutMs);
+  verifiedToken = null;
+  access = null;
+  clearResult();
+  byId("main-app").style.display = "none";
+  byId("auth-error").style.display = "none";
+  byId("checking-auth").style.display = "block";
   try {
-    await liff.init({ liffId });
+    await loadLiff(signal);
+    await withinDeadline(liff.init({ liffId }), signal);
     if (!liff.isLoggedIn()) {
       liff.login();
       return;
     }
-    access = await requestOs({ action: "access" });
-    if (!Array.isArray(access.stores) || !access.currentMonth) throw new Error("service_unavailable");
+    const token = liff.getAccessToken();
+    const next = await withinDeadline(requestOs({ action: "access" }, token, signal), signal);
+    if (accessRequest !== controller || signal.aborted) return;
+    if (!liff.isLoggedIn() || liff.getAccessToken() !== token) throw new Error("line_credentials_required");
+    if (!Array.isArray(next.stores) || !next.currentMonth) throw new Error("service_unavailable");
+    if (lastVerifiedToken && lastVerifiedToken !== token) {
+      form.reset();
+      byId("special-units").replaceChildren();
+    }
+    verifiedToken = token;
+    lastVerifiedToken = token;
+    access = next;
     byId("period").value = access.currentMonth;
+    byId("store").replaceChildren();
     for (const item of access.stores) {
       const option = document.createElement("option");
       option.value = item.id;
@@ -235,12 +306,20 @@ async function initialize() {
     selectMode("contractor");
     byId("main-app").style.display = "block";
   } catch (error) {
-    const box = byId("auth-error");
-    box.textContent = messages[error.message] ?? "利用状況を確認できませんでした。LINEから開き直してください。";
-    box.style.display = "block";
+    if (accessRequest !== controller) return;
+    byId("auth-error-text").textContent = error?.message === "access_timeout"
+      ? "時間内に本人確認できませんでした。再試行してください。"
+      : messages[error?.message] ?? "利用状況を確認できませんでした。再試行してください。";
+    byId("auth-error").style.display = "block";
   } finally {
-    byId("checking-auth").style.display = "none";
+    clearTimeout(timer);
+    if (accessRequest === controller) byId("checking-auth").style.display = "none";
   }
 }
 
-window.addEventListener("load", initialize);
+byId("retry-access").addEventListener("click", initialize);
+window.addEventListener("DOMContentLoaded", initialize);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && verifiedToken &&
+      (!liff.isLoggedIn() || liff.getAccessToken() !== verifiedToken)) initialize();
+});
